@@ -5,7 +5,7 @@ from datetime import datetime
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from .tasks import record_behavior_event, update_session_stay_duration
-from .models import PageVisitSession, PAGE_TYPES, BEHAVIOR_TYPES
+from .models import PageVisitSession, PAGE_TYPES, BEHAVIOR_TYPES, ENTRY_SOURCE_TYPES
 
 User = get_user_model()
 
@@ -97,6 +97,53 @@ class BehaviorTrackingMiddleware:
         
         return 'other'
     
+    def detect_entry_source(self, request):
+        referrer = request.META.get('HTTP_REFERER', '')
+        path = request.path
+        query_params = dict(request.GET)
+        
+        if not referrer:
+            return 'direct'
+        
+        from urllib.parse import urlparse
+        referrer_parsed = urlparse(referrer)
+        current_host = request.get_host()
+        
+        if referrer_parsed.netloc and current_host not in referrer_parsed.netloc:
+            return 'external'
+        
+        if 'search' in path or query_params.get('search') or query_params.get('keyword'):
+            return 'search'
+        
+        if 'category' in path or query_params.get('category'):
+            return 'category'
+        
+        if 'featured' in path or '/products/featured' in referrer:
+            return 'featured'
+        
+        if 'hot' in path or '/products/hot' in referrer:
+            return 'hot'
+        
+        if 'new' in path or '/products/new' in referrer:
+            return 'new'
+        
+        if '/recommend' in referrer or 'recommendation' in referrer:
+            return 'recommendation'
+        
+        if path == '/' or path == '/home' or '/home' in referrer:
+            return 'home'
+        
+        if '/cart' in referrer:
+            return 'cart'
+        
+        if '/order' in referrer:
+            return 'order'
+        
+        if '/user' in referrer or '/profile' in referrer:
+            return 'user_center'
+        
+        return 'unknown'
+    
     def create_or_update_session(self, request, session_id):
         user = request.user if request.user.is_authenticated else None
         
@@ -167,12 +214,14 @@ class BehaviorTrackingMiddleware:
     
     def record_page_view(self, request, session_id, page_type):
         user = request.user if request.user.is_authenticated else None
+        entry_source = self.detect_entry_source(request)
         
         event_data = {
             'user_id': user.id if user else None,
             'session_id': session_id,
             'behavior_type': 'view',
             'page_type': page_type,
+            'entry_source': entry_source,
             'page_url': request.build_absolute_uri(),
             'referrer_url': request.META.get('HTTP_REFERER', ''),
             'ip_address': self.get_client_ip(request),

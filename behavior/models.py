@@ -33,6 +33,22 @@ PAGE_TYPES = [
     ('other', '其他页面'),
 ]
 
+ENTRY_SOURCE_TYPES = [
+    ('search', '搜索入口'),
+    ('category', '分类入口'),
+    ('recommendation', '推荐入口'),
+    ('home', '首页入口'),
+    ('hot', '热门商品入口'),
+    ('featured', '推荐商品入口'),
+    ('new', '新品入口'),
+    ('cart', '购物车入口'),
+    ('order', '订单入口'),
+    ('user_center', '用户中心入口'),
+    ('direct', '直接访问'),
+    ('external', '外部链接'),
+    ('unknown', '未知来源'),
+]
+
 
 class BehaviorEvent:
     COLLECTION_NAME = 'behavior_events'
@@ -45,6 +61,7 @@ class BehaviorEvent:
         page_type=None,
         page_url=None,
         referrer_url=None,
+        entry_source=None,
         product_id=None,
         product_name=None,
         product_sku=None,
@@ -69,6 +86,7 @@ class BehaviorEvent:
         self.page_type = page_type
         self.page_url = page_url
         self.referrer_url = referrer_url
+        self.entry_source = entry_source
         self.product_id = product_id
         self.product_name = product_name
         self.product_sku = product_sku
@@ -95,6 +113,7 @@ class BehaviorEvent:
             'page_type': self.page_type,
             'page_url': self.page_url,
             'referrer_url': self.referrer_url,
+            'entry_source': self.entry_source,
             'product_id': self.product_id,
             'product_name': self.product_name,
             'product_sku': self.product_sku,

@@ -13,11 +13,13 @@ from .serializers import (
     FunnelAnalysisLogSerializer, DailyStatisticsSerializer,
     AnalysisQuerySerializer, UserActivityQuerySerializer
 )
-from .data_cleaner import BehaviorDataAnalyzer
+from .data_cleaner import BehaviorDataAnalyzer, UserProfiler
 from behavior.models import BehaviorEvent, BehaviorStatistics
 from behavior.mongodb_client import mongodb_manager
 from products.models import Product
 from orders.models import Order
+from users.models import User, UserTag
+from users.serializers import UserTagSerializer
 
 
 class UserActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
@@ -252,4 +254,239 @@ class DailyStatisticsViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({
             'date': today,
             'data': hourly_trend.to_dict('records')
+        })
+
+
+class UserProfilerViewSet(viewsets.GenericViewSet):
+    permission_classes = [permissions.IsAdminUser]
+    
+    @action(detail=False, methods=['get'])
+    def price_sensitivity(self, request):
+        serializer = UserActivityQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        
+        start_date = serializer.validated_data['start_date']
+        end_date = serializer.validated_data['end_date']
+        user_id = serializer.validated_data.get('user_id')
+        
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+        end_datetime = datetime.combine(end_date, datetime.max.time())
+        
+        profiler = UserProfiler()
+        
+        if user_id:
+            result = profiler.calculate_price_sensitivity(user_id, start_datetime, end_datetime)
+            return Response({
+                'period': f'{start_date} 至 {end_date}',
+                'user_id': user_id,
+                'data': result
+            })
+        
+        users = User.objects.filter(is_active=True)
+        results = []
+        for user in users[:100]:
+            result = profiler.calculate_price_sensitivity(user.id, start_datetime, end_datetime)
+            results.append(result)
+        
+        return Response({
+            'period': f'{start_date} 至 {end_date}',
+            'sample_users': len(results),
+            'data': results
+        })
+    
+    @action(detail=False, methods=['get'])
+    def category_preference(self, request):
+        serializer = UserActivityQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        
+        start_date = serializer.validated_data['start_date']
+        end_date = serializer.validated_data['end_date']
+        user_id = serializer.validated_data.get('user_id')
+        
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+        end_datetime = datetime.combine(end_date, datetime.max.time())
+        
+        profiler = UserProfiler()
+        
+        if user_id:
+            result = profiler.calculate_category_preference(user_id, start_datetime, end_datetime)
+            return Response({
+                'period': f'{start_date} 至 {end_date}',
+                'user_id': user_id,
+                'data': result
+            })
+        
+        users = User.objects.filter(is_active=True)
+        results = []
+        for user in users[:100]:
+            result = profiler.calculate_category_preference(user.id, start_datetime, end_datetime)
+            results.append(result)
+        
+        return Response({
+            'period': f'{start_date} 至 {end_date}',
+            'sample_users': len(results),
+            'data': results
+        })
+    
+    @action(detail=False, methods=['get'])
+    def activity_level(self, request):
+        serializer = UserActivityQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        
+        start_date = serializer.validated_data['start_date']
+        end_date = serializer.validated_data['end_date']
+        user_id = serializer.validated_data.get('user_id')
+        
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+        end_datetime = datetime.combine(end_date, datetime.max.time())
+        
+        profiler = UserProfiler()
+        
+        if user_id:
+            result = profiler.calculate_user_activity_level(user_id, start_datetime, end_datetime)
+            return Response({
+                'period': f'{start_date} 至 {end_date}',
+                'user_id': user_id,
+                'data': result
+            })
+        
+        users = User.objects.filter(is_active=True)
+        results = []
+        for user in users[:100]:
+            result = profiler.calculate_user_activity_level(user.id, start_datetime, end_datetime)
+            results.append(result)
+        
+        activity_distribution = {
+            'core': 0,
+            'high': 0,
+            'medium': 0,
+            'low': 0
+        }
+        for r in results:
+            activity_distribution[r['activity_level']] += 1
+        
+        return Response({
+            'period': f'{start_date} 至 {end_date}',
+            'sample_users': len(results),
+            'activity_distribution': activity_distribution,
+            'data': results
+        })
+    
+    @action(detail=False, methods=['get', 'post'])
+    def generate_tags(self, request):
+        if request.method == 'GET':
+            serializer = UserActivityQuerySerializer(data=request.query_params)
+            serializer.is_valid(raise_exception=True)
+            
+            start_date = serializer.validated_data['start_date']
+            end_date = serializer.validated_data['end_date']
+            user_id = serializer.validated_data.get('user_id')
+            
+            start_datetime = datetime.combine(start_date, datetime.min.time())
+            end_datetime = datetime.combine(end_date, datetime.max.time())
+            
+            profiler = UserProfiler()
+            
+            if user_id:
+                tags = profiler.generate_user_tags(user_id, start_datetime, end_datetime)
+                return Response({
+                    'period': f'{start_date} 至 {end_date}',
+                    'user_id': user_id,
+                    'tag_count': len(tags),
+                    'tags': tags
+                })
+            
+            return Response({
+                'message': '请提供user_id参数查看单个用户标签，或使用POST方法批量生成标签'
+            })
+        
+        else:
+            start_date = request.data.get('start_date')
+            end_date = request.data.get('end_date')
+            
+            if not start_date or not end_date:
+                return Response({'error': '请提供start_date和end_date参数'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            try:
+                start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+                end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({'error': '日期格式错误，请使用 YYYY-MM-DD'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            start_datetime = datetime.combine(start_date, datetime.min.time())
+            end_datetime = datetime.combine(end_date, datetime.max.time())
+            
+            profiler = UserProfiler()
+            result = profiler.generate_and_save_tags_for_all_users(start_datetime, end_datetime)
+            
+            return Response({
+                'message': '标签生成任务完成',
+                'result': result
+            })
+    
+    @action(detail=False, methods=['get'])
+    def user_tags(self, request):
+        user_id = request.query_params.get('user_id')
+        
+        if user_id:
+            try:
+                user = User.objects.get(id=user_id)
+            except User.DoesNotExist:
+                return Response({'error': '用户不存在'}, status=status.HTTP_404_NOT_FOUND)
+            
+            tags = UserTag.objects.filter(user=user)
+            serializer = UserTagSerializer(tags, many=True)
+            
+            return Response({
+                'user_id': user_id,
+                'username': user.username,
+                'tag_count': tags.count(),
+                'tags': serializer.data
+            })
+        
+        tags = UserTag.objects.select_related('user').order_by('-confidence')[:500]
+        serializer = UserTagSerializer(tags, many=True)
+        
+        return Response({
+            'total_tags': tags.count(),
+            'sample_tags': serializer.data
+        })
+    
+    @action(detail=False, methods=['post'])
+    def analyze_single_user(self, request):
+        user_id = request.data.get('user_id')
+        start_date = request.data.get('start_date')
+        end_date = request.data.get('end_date')
+        
+        if not all([user_id, start_date, end_date]):
+            return Response({'error': '请提供user_id、start_date和end_date参数'}, 
+                           status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+            end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response({'error': '日期格式错误，请使用 YYYY-MM-DD'}, 
+                           status=status.HTTP_400_BAD_REQUEST)
+        
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+        end_datetime = datetime.combine(end_date, datetime.max.time())
+        
+        profiler = UserProfiler()
+        
+        activity_data = profiler.calculate_user_activity_level(user_id, start_datetime, end_datetime)
+        price_sensitivity = profiler.calculate_price_sensitivity(user_id, start_datetime, end_datetime)
+        category_preference = profiler.calculate_category_preference(user_id, start_datetime, end_datetime)
+        tags = profiler.generate_user_tags(user_id, start_datetime, end_datetime)
+        
+        saved_count = profiler.save_user_tags_to_db(user_id, tags, start_datetime, end_datetime)
+        
+        return Response({
+            'period': f'{start_date} 至 {end_date}',
+            'user_id': user_id,
+            'activity_level': activity_data,
+            'price_sensitivity': price_sensitivity,
+            'category_preference': category_preference,
+            'generated_tags': tags,
+            'tags_saved_to_db': saved_count
         })
